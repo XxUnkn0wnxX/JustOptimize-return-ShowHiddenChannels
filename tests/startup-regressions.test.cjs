@@ -199,7 +199,13 @@ function createEnvironment({
 
 function loadPlugin(
 	environment,
-	{ now = () => 0, timers = {}, stubDoStart = true } = {},
+	{
+		now = () => 0,
+		timers = {},
+		stubDoStart = true,
+		version = "test",
+		repository = "JustOptimize/ShowHiddenChannels",
+	} = {},
 ) {
 	const NativeDate = Date;
 	class TestDate extends NativeDate {
@@ -238,8 +244,8 @@ function loadPlugin(
 			Date: TestDate,
 			setInterval: timers.setInterval ?? global.setInterval,
 			clearInterval: timers.clearInterval ?? global.clearInterval,
-			__VERSION__: "test",
-			__GITHUB_REPOSITORY__: "JustOptimize/ShowHiddenChannels",
+			__VERSION__: version,
+			__GITHUB_REPOSITORY__: repository,
 			__CHANGELOG__: [],
 		},
 	});
@@ -252,6 +258,82 @@ function loadPlugin(
 	}
 	return plugin;
 }
+
+test("update checks use the public asset only after a confirmed fork rate limit", async (t) => {
+	const repository = "example/ShowHiddenChannels";
+	const releasesUrl = `https://github.com/${repository}/releases`;
+	const releaseApi = `https://api.github.com/repos/${repository}/releases/tags/Nightly-Fork`;
+	const latestUrl = `${releasesUrl}/latest`;
+	const stableTagUrl = `${releasesUrl}/tag/Nightly-Fork`;
+	const assetUrl = `${releasesUrl}/download/Nightly-Fork/ShowHiddenChannels.plugin.js`;
+	const rateLimited = {
+		status: 403,
+		headers: new Headers({ "x-ratelimit-remaining": "0" }),
+	};
+	const release = {
+		draft: false,
+		prerelease: false,
+		tag_name: "Nightly-Fork",
+		assets: [
+			{ name: "ShowHiddenChannels.plugin.js", browser_download_url: assetUrl },
+		],
+	};
+	const cases = [
+		["standard API success", Response.json(release), null, [assetUrl], true],
+		["quota exhausted", rateLimited, stableTagUrl, [latestUrl, assetUrl], true],
+		[
+			"different stable release",
+			rateLimited,
+			`${releasesUrl}/tag/v7`,
+			[latestUrl],
+			false,
+		],
+		["ordinary HTTP 403", new Response(null, { status: 403 }), null, [], false],
+	];
+	for (const [
+		name,
+		apiResponse,
+		finalUrl,
+		followingUrls,
+		shouldOfferUpdate,
+	] of cases) {
+		await t.test(name, async () => {
+			const environment = createEnvironment();
+			const plugin = loadPlugin(environment, { repository, version: "6.16" });
+			const requests = [];
+			const errors = [];
+			plugin.api.UI.showToast = (message) => errors.push(message);
+			plugin.api.Net = {
+				async fetch(url, options) {
+					requests.push([url, options.method ?? "GET"]);
+					if (url === releaseApi) return apiResponse;
+					if (url === latestUrl) return { ok: true, url: finalUrl };
+					if (url === assetUrl) {
+						return new Response(
+							"/**\n * @name ShowHiddenChannels\n * @version 6.17\n */",
+						);
+					}
+					throw new Error(`Unexpected update URL: ${url}`);
+				},
+			};
+			await plugin.checkForUpdates();
+			assert.deepEqual(
+				requests,
+				[releaseApi, ...followingUrls].map((url) => [
+					url,
+					url === latestUrl ? "HEAD" : "GET",
+				]),
+			);
+			if (shouldOfferUpdate) {
+				assert.equal(errors.length, 0);
+				assert.match(environment.modals?.[0]?.[1], /v6\.17 - Nightly-Fork/);
+			} else {
+				assert.equal(errors.length, 1);
+				assert.equal(environment.modals, undefined);
+			}
+		});
+	}
+});
 
 test("module validation accepts a renderer with a render function", () => {
 	const environment = createEnvironment();
