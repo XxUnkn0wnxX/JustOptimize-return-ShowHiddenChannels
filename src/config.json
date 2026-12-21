@@ -1,7 +1,7 @@
 {
 	"name": "ShowHiddenChannels",
 	"displayName": "Show Hidden Channels (SHC)",
-	"version": "6.16",
+	"version": "6.16.1",
 	"author": "JustOptimize (Oggetto), XxUnkn0wnxX (AI)",
 	"authorId": "619203349954166804",
 	"source": "https://github.com/XxUnkn0wnxX/JustOptimize-return-ShowHiddenChannels/tree/main",
@@ -10,6 +10,13 @@
 	"description": "A plugin which displays all hidden Channels and allows users to view information about them, this won't allow you to read them (impossible).",
 	"runAt": "idle",
 	"changelog": [
+		{
+			"title": "v6.16.1 - Update check fallback",
+			"type": "fixed",
+			"items": [
+				"When GitHub's API quota is exhausted, fork builds can check the public Nightly-Fork release if GitHub marks it as the latest stable release."
+			]
+		},
 		{
 			"title": "v6.16 - Obfuscated channels",
 			"type": "changed",

@@ -166,16 +166,35 @@ export default (() => {
 			};
 
 			let release;
+			let publicAssetUrl;
 			try {
 				const releaseResponse = await this.api.Net.fetch(
 					releaseApiUrl,
 					RELEASE_FETCH_OPTIONS,
 				);
-				if (!releaseResponse?.ok) {
+				if (releaseResponse?.ok) {
+					release = await releaseResponse.json();
+				} else if (
+					isForkBuild &&
+					[403, 429].includes(releaseResponse?.status) &&
+					releaseResponse.headers.get("x-ratelimit-remaining") === "0"
+				) {
+					const releasesUrl = `https://github.com/${config.github_short}/releases`;
+					const latest = await this.api.Net.fetch(`${releasesUrl}/latest`, {
+						...UPDATE_FETCH_OPTIONS,
+						method: "HEAD",
+					});
+					// Only use the public download if GitHub marks our rolling tag as latest.
+					if (
+						latest.ok &&
+						latest.url === `${releasesUrl}/tag/${ROLLING_RELEASE_TAG}`
+					) {
+						publicAssetUrl = `${releasesUrl}/download/${ROLLING_RELEASE_TAG}/${config.main}`;
+					}
+				}
+				if (!releaseResponse?.ok && !publicAssetUrl) {
 					return failedCheck("release API", releaseResponse?.status);
 				}
-
-				release = await releaseResponse.json();
 			} catch (error) {
 				return failedCheck("release API", error);
 			}
@@ -190,10 +209,11 @@ export default (() => {
 				: undefined;
 
 			if (
-				release?.draft !== false ||
-				release?.prerelease !== false ||
-				(isForkBuild && release?.tag_name !== ROLLING_RELEASE_TAG) ||
-				!pluginAsset
+				!publicAssetUrl &&
+				(release?.draft !== false ||
+					release?.prerelease !== false ||
+					(isForkBuild && release?.tag_name !== ROLLING_RELEASE_TAG) ||
+					!pluginAsset)
 			) {
 				this.api.UI.alert(
 					config.info.name,
@@ -206,7 +226,7 @@ export default (() => {
 			let SHCContent;
 			try {
 				const pluginResponse = await this.api.Net.fetch(
-					pluginAsset.browser_download_url,
+					publicAssetUrl ?? pluginAsset.browser_download_url,
 					UPDATE_FETCH_OPTIONS,
 				);
 				if (!pluginResponse?.ok) {
